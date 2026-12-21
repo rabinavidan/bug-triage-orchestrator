@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r runner/requirements.txt uvicorn==0.34.0
+      - run: python -m pytest tests/unit -q
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r runner/requirements.txt uvicorn==0.34.0
+      - run: python -m playwright install --with-deps chromium
+
+      - name: Start demo app
+        working-directory: demo-app
+        run: |
+          nohup python -m uvicorn app.main:app --port 8080 > ../demo-app.log 2>&1 &
+          for i in $(seq 1 20); do curl -sf localhost:8080/health && break; sleep 1; done
+
+      - name: Green run (no faults)
+        run: RUN_ID=green python -m pytest tests/e2e -q
+
+      - name: Red run (pricing_500 injected) must fail exactly one test
+        run: |
+          curl -sf -X POST localhost:8080/__faults -H 'content-type: application/json' -d '{"pricing_500": true}'
+          set +e
+          RUN_ID=red python -m pytest tests/e2e -q -p no:cacheprovider --junitxml=artifacts/red/junit.xml
+          code=$?
+          set -e
+          curl -sf -X POST localhost:8080/__faults/reset
+          test "$code" -ne 0 || { echo "Expected a failure with the fault injected"; exit 1; }
+          grep -q 'failures="1"' artifacts/red/junit.xml
+          grep -q '/api/pricing' artifacts/red/test_total_is_calculated.har
+
+      - name: Upload HAR, traces and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            artifacts/
+            demo-app.log
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+      - run: docker compose build demo-app
