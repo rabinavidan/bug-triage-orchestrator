@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bug Triage Orchestrator: AI triage that proves its answer</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --fg:#f1f5f9; --muted:#94a3b8; --acc:#38bdf8; --key:#fbbf24; --ai:#a78bfa; --ok:#4ade80; --bad:#f87171; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 24px 80px; }
+  h1 { font-size: 40px; line-height: 1.15; margin: 0 0 12px; }
+  h2 { font-size: 26px; margin: 56px 0 12px; border-top: 1px solid #334155; padding-top: 28px; }
+  h3 { font-size: 18px; margin: 24px 0 6px; }
+  p.lead { font-size: 19px; color: var(--muted); max-width: 760px; }
+  a { color: var(--acc); }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+  code { background: var(--panel); padding: 2px 6px; border-radius: 4px; }
+  pre { background: var(--panel); padding: 16px; border-radius: 10px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #334155; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .pill { display:inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .done { background:#14532d; color: var(--ok); } .next { background:#422006; color: var(--key); } .todo { background:#1e293b; color: var(--muted); }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 12px; }
+  .card { background: var(--panel); border-radius: 12px; padding: 16px; border-top: 3px solid var(--ai); }
+  .card.key { border-top-color: var(--key); }
+  .card h3 { margin-top: 0; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .badges img { margin-right: 8px; vertical-align: middle; }
+  svg text { font-family: system-ui, sans-serif; }
+  footer { margin-top: 64px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bug Triage Orchestrator</h1>
+  <p class="lead">AI bug triage that <strong>proves</strong> its answer instead of guessing. Agents investigate a failing Playwright test, an experiment confirms the root cause, and a human approves before anything leaves the system.</p>
+  <p><a href="https://github.com/rabinavidan/bug-triage-orchestrator/actions/workflows/ci.yml">CI runs and artifacts →</a></p>
+
+  <h2>The idea: prove, don't guess</h2>
+  <p>Most AI triage tools read logs and report the most likely cause. That is correlation. Here, a Proof agent turns each hypothesis into an experiment. Playwright records every network response of a run (HAR). The agent replays the failing test and swaps <strong>one response at a time</strong> from the last passing run. When the test turns green, the swapped response is the proven cause. This is <em>delta debugging</em>, applied to recorded traffic.</p>
+
+  <svg viewBox="0 0 900 230" width="100%" role="img" aria-label="Passing and failing runs; swapping the /api/pricing response makes the test pass">
+    <text x="130" y="24" fill="#4ade80" font-size="16" font-weight="700" text-anchor="middle">Passing run (HAR)</text>
+    <text x="470" y="24" fill="#f87171" font-size="16" font-weight="700" text-anchor="middle">Failing run (HAR)</text>
+    <g font-size="15" fill="#f1f5f9" text-anchor="middle">
+      <rect x="20" y="40" width="220" height="38" rx="8" fill="#1e293b" stroke="#4ade80"/><text x="130" y="64">GET /api/user 200</text>
+      <rect x="20" y="88" width="220" height="38" rx="8" fill="#1e293b" stroke="#4ade80"/><text x="130" y="112">GET /api/cart 200</text>
+      <rect x="20" y="136" width="220" height="38" rx="8" fill="#1e293b" stroke="#4ade80"/><text x="130" y="160">GET /api/pricing 200</text>
+      <rect x="360" y="40" width="220" height="38" rx="8" fill="#1e293b" stroke="#94a3b8"/><text x="470" y="64">GET /api/user 200</text>
+      <rect x="360" y="88" width="220" height="38" rx="8" fill="#1e293b" stroke="#94a3b8"/><text x="470" y="112">GET /api/cart 200</text>
+      <rect x="360" y="136" width="220" height="38" rx="8" fill="#1e293b" stroke="#fbbf24" stroke-width="3"/><text x="470" y="160" fill="#fbbf24" font-weight="700">GET /api/pricing 500</text>
+    </g>
+    <line x1="240" y1="155" x2="352" y2="155" stroke="#fbbf24" stroke-width="3"/><polygon points="358,155 346,149 346,161" fill="#fbbf24"/>
+    <text x="298" y="196" fill="#fbbf24" font-size="14" text-anchor="middle">swap one response</text>
+    <rect x="650" y="80" width="230" height="80" rx="12" fill="#1e293b" stroke="#4ade80"/>
+    <text x="765" y="114" fill="#f1f5f9" font-size="18" font-weight="700" text-anchor="middle">Test passes</text>
+    <text x="765" y="140" fill="#94a3b8" font-size="14" text-anchor="middle">/api/pricing = proven cause</text>
+  </svg>
+
+  <h2>How one failure flows</h2>
+  <svg viewBox="0 0 900 200" width="100%" role="img" aria-label="Flow: PR failure, gate, supervisor with three agents, report, human approval, Jira draft and Slack; the gate can exit to DevOps">
+    <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+    <g font-size="14" text-anchor="middle" fill="#f1f5f9">
+      <rect x="0" y="30" width="125" height="64" rx="10" fill="#1e293b" stroke="#94a3b8"/><text x="62" y="58" font-weight="700">PR failure</text><text x="62" y="78" fill="#94a3b8" font-size="12">trace, HAR, logs</text>
+      <rect x="155" y="30" width="125" height="64" rx="10" fill="#1e293b" stroke="#94a3b8"/><text x="217" y="58" font-weight="700">Gate</text><text x="217" y="78" fill="#94a3b8" font-size="12">infra / main red</text>
+      <rect x="310" y="30" width="140" height="64" rx="10" fill="#1e293b" stroke="#a78bfa"/><text x="380" y="58" font-weight="700">Supervisor</text><text x="380" y="78" fill="#94a3b8" font-size="12">+ 3 agents</text>
+      <rect x="480" y="30" width="125" height="64" rx="10" fill="#1e293b" stroke="#94a3b8"/><text x="542" y="58" font-weight="700">Report</text><text x="542" y="78" fill="#94a3b8" font-size="12">template, policy</text>
+      <rect x="635" y="30" width="115" height="64" rx="10" fill="#1e293b" stroke="#4ade80"/><text x="692" y="58" font-weight="700">Human</text><text x="692" y="78" fill="#94a3b8" font-size="12">interrupt()</text>
+      <rect x="780" y="30" width="120" height="64" rx="10" fill="#1e293b" stroke="#4ade80"/><text x="840" y="58" font-weight="700">Jira + Slack</text><text x="840" y="78" fill="#94a3b8" font-size="12">once, via outbox</text>
+      <rect x="140" y="140" width="155" height="44" rx="10" fill="#1e293b" stroke="#94a3b8"/><text x="217" y="167">DevOps / incident</text>
+    </g>
+    <g stroke="#94a3b8" stroke-width="2" marker-end="url(#a)">
+      <line x1="125" y1="62" x2="151" y2="62"/><line x1="280" y1="62" x2="306" y2="62"/><line x1="450" y1="62" x2="476" y2="62"/>
+      <line x1="605" y1="62" x2="631" y2="62"/><line x1="750" y1="62" x2="776" y2="62"/><line x1="217" y1="94" x2="217" y2="136"/>
+    </g>
+  </svg>
+
+  <div class="cards">
+    <div class="card"><h3>Supervisor</h3><p>Decides the order and the loops. If Proof rejects a hypothesis, Evidence looks for the next one. Max 8 steps.</p></div>
+    <div class="card"><h3>Evidence</h3><p>Chooses what to read: trace, logs, HAR diff, PR diff. Read-only.</p></div>
+    <div class="card"><h3>History</h3><p>Searches Jira through MCP by fingerprint label and JQL, and judges duplicates. Read-only.</p></div>
+    <div class="card key"><h3>Proof</h3><p>Picks and runs the experiment: rerun N times (flaky?), delta debugging on HAR, or a flag toggle. Sandbox only.</p></div>
+  </div>
+
+  <h2>Run it yourself</h2>
+  <h3>With Docker</h3>
+<pre><code>git clone https://github.com/rabinavidan/bug-triage-orchestrator
+cd bug-triage-orchestrator
+make up          # demo app on http://localhost:8080
+make test-e2e    # Playwright tests in Docker, HAR + trace in artifacts/&lt;run id&gt;/
+make demo-fail   # a green run, then a run with /api/pricing returning 500</code></pre>
+  <h3>Without Docker</h3>
+<pre><code>pip install -r runner/requirements.txt uvicorn
+python -m playwright install chromium
+(cd demo-app &amp;&amp; uvicorn app.main:app --port 8080) &amp;
+RUN_ID=green python -m pytest tests/e2e -q</code></pre>
+  <h3>In GitHub Actions</h3>
+  <p>Open <a href="https://github.com/rabinavidan/bug-triage-orchestrator/actions/workflows/ci.yml">Actions → CI</a> and press <strong>Run workflow</strong>. The run checks that the green run passes and that the injected fault fails exactly one test, then uploads the HAR files and traces as artifacts.</p>
+
+  <h2>Inject a known fault</h2>
+  <p>Every failure the system learns from has a cause we know in advance. That is how the agents are measured.</p>
+  <table>
+    <tr><th>Fault</th><th>Effect</th><th>Test that fails</th></tr>
+    <tr><td><code>pricing_500</code></td><td><code>/api/pricing</code> returns 500</td><td><code>test_total_is_calculated</code></td></tr>
+    <tr><td><code>cart_empty</code></td><td><code>/api/cart</code> returns no items</td><td><code>test_cart_lists_items</code></td></tr>
+    <tr><td><code>slow_user</code></td><td><code>/api/user</code> takes 3 seconds</td><td>timing-sensitive tests</td></tr>
+  </table>
+<pre><code>curl -X POST localhost:8080/__faults -H 'content-type: application/json' -d '{"pricing_500": true}'
+curl -X POST localhost:8080/__faults/reset</code></pre>
+
+  <h2>Build status</h2>
+  <table>
+    <tr><th>Step</th><th>What</th><th>Done when</th><th>Status</th></tr>
+    <tr><td>1</td><td>Compose, demo app with faults, Playwright tests with HAR, CI</td><td>green run passes, fault fails one test</td><td><span class="pill done">done</span></td></tr>
+    <tr><td>2</td><td><code>gate.py</code>, <code>issue_search.py</code></td><td>unit tests per rule</td><td><span class="pill next">next</span></td></tr>
+    <tr><td>3</td><td><code>proof_agent.py</code> (delta debugging)</td><td>finds the injected fault from HAR alone</td><td><span class="pill todo">planned</span></td></tr>
+    <tr><td>4</td><td><code>graph.py</code>: supervisor, agents, <code>interrupt()</code>, Postgres</td><td>survives a worker restart</td><td><span class="pill todo">planned</span></td></tr>
+    <tr><td>5</td><td>API, approval page, outbox, Slack</td><td>exactly one Jira draft</td><td><span class="pill todo">planned</span></td></tr>
+    <tr><td>6</td><td><code>evals/</code> with fault injection</td><td>accuracy report per model</td><td><span class="pill todo">planned</span></td></tr>
+  </table>
+
+  <h2>Design decisions</h2>
+  <table>
+    <tr><th>Decision</th><th>Why</th></tr>
+    <tr><td>Agents only read or experiment in a sandbox</td><td>No agent can approve anything; authorization is deterministic and server-side.</td></tr>
+    <tr><td>Jira via MCP, no vector database</td><td>The data stays fresh where it lives. pgvector is added only if evals show low duplicate recall.</td></tr>
+    <tr><td>Free local models (Qwen3 8B via Ollama), mock in CI</td><td>No paid APIs, no data leaves the machine. The model is chosen by the fault-injection eval.</td></tr>
+    <tr><td>Transactional outbox for Jira drafts and Slack</td><td>A crash can't produce a missing or duplicate draft or message.</td></tr>
+    <tr><td>No n8n or Langflow</td><td>Orchestration stays in code, so durable state and crash recovery can be tested.</td></tr>
+  </table>
+
+  <footer>Source: <a href="https://github.com/rabinavidan/bug-triage-orchestrator">github.com/rabinavidan/bug-triage-orchestrator</a></footer>
+</main>
+</body>
+</html>

@@ -1,5 +1,9 @@
 # Bug Triage Orchestrator
 
+[![CI](https://github.com/rabinavidan/bug-triage-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/rabinavidan/bug-triage-orchestrator/actions/workflows/ci.yml)
+
+Project site: https://rabinavidan.github.io/bug-triage-orchestrator/
+
 AI bug triage that **proves** its answer instead of guessing.
 
 Most AI triage tools explain a failure from its logs, which is correlation. This project adds one step: a Proof agent runs an experiment for each hypothesis. It replays the failing Playwright test against recorded network traffic (HAR) and swaps one response at a time from the last passing run (delta debugging). The response whose swap makes the test pass is the proven cause. A human approves before any Jira draft or Slack message goes out.
