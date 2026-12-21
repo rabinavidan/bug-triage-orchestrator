@@ -1,0 +1,23 @@
+services:
+  demo-app:
+    build: ./demo-app
+    ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 5s
+      retries: 10
+
+  runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    profiles: ["tests"]
+    environment:
+      DEMO_APP_URL: http://demo-app:8080
+      ARTIFACTS_DIR: /work/artifacts
+      RUN_ID: ${RUN_ID:-local}
+    volumes:
+      - ./artifacts:/work/artifacts
+    depends_on:
+      demo-app:
+        condition: service_healthy
